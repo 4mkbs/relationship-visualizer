@@ -117,7 +117,7 @@ function useElementSize<T extends HTMLElement>(): [
 function GraphView({ people }: { people: Person[] }) {
   const [wrapRef, { width, height }] = useElementSize<HTMLDivElement>();
 
-  const layout = useMemo(() => {
+  const staticLayout = useMemo(() => {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
     const n = people.length;
@@ -155,26 +155,63 @@ function GraphView({ people }: { people: Person[] }) {
     return { nodes, edges, w, h };
   }, [people, width, height]);
 
+  // --- Draggable nodes ---
+  const [nodes, setNodes] = useState(staticLayout.nodes);
+  const [dragging, setDragging] = useState<{ id: number; dx: number; dy: number } | null>(null);
+
+  // Reset node positions when people/layout changes
+  useEffect(() => {
+    setNodes(staticLayout.nodes);
+  }, [staticLayout.nodes]);
+
+  const handleMouseDown = (e: React.MouseEvent, id: number) => {
+    const node = nodes.find(n => n.person.id === id);
+    if (!node) return;
+    e.preventDefault();
+    setDragging({ id, dx: e.clientX - node.x, dy: e.clientY - node.y });
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!dragging) return;
+    e.preventDefault();
+    setNodes(nodes => nodes.map(n => 
+      n.person.id === dragging.id 
+        ? { ...n, x: e.clientX - dragging.dx, y: e.clientY - dragging.dy }
+        : n
+    ));
+  };
+
+  const handleMouseUp = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setDragging(null);
+  };
+
   // Group edges by node pair (from-to or to-from)
   const edgeGroups = useMemo(() => {
     const map = new Map<string, Array<{ from: number; to: number; label: string }>>();
-    for (const e of layout.edges) {
+    for (const e of staticLayout.edges) {
       const key = e.from < e.to ? `${e.from}-${e.to}` : `${e.to}-${e.from}`;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(e);
     }
     return Array.from(map.values());
-  }, [layout.edges]);
+  }, [staticLayout.edges]);
 
   return (
-    <div ref={wrapRef} className="w-full h-full">
-      <svg width={layout.w} height={layout.h} className="w-full h-full">
+    <div 
+      ref={wrapRef} 
+      className="w-full h-full"
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
+    >
+      <svg width={staticLayout.w} height={staticLayout.h} className="w-full h-full">
         {/* Edges */}
         <g stroke="#9CA3AF" strokeWidth={2.5} opacity={0.9}>
           {edgeGroups.map((group, groupIdx) => {
             const e0 = group[0];
-            const a = layout.nodes.find((n) => n.person.id === e0.from)!;
-            const b = layout.nodes.find((n) => n.person.id === e0.to)!;
+            const a = nodes.find((n) => n.person.id === e0.from)!;
+            const b = nodes.find((n) => n.person.id === e0.to)!;
             // Draw the edge line once per group
             return (
               <g key={groupIdx}>
@@ -216,8 +253,8 @@ function GraphView({ people }: { people: Person[] }) {
         </g>
 
         {/* Nodes */}
-        {layout.nodes.map((n) => (
-          <g key={n.person.id}>
+        {nodes.map((n) => (
+          <g key={n.person.id} onMouseDown={(e) => handleMouseDown(e, n.person.id)} style={{ cursor: 'grab' }}>
             <circle
               cx={n.x}
               cy={n.y}
@@ -231,7 +268,7 @@ function GraphView({ people }: { people: Person[] }) {
               y={n.y - 4}
               textAnchor="middle"
               className="font-medium"
-              style={{ fontSize: 12 }}
+              style={{ fontSize: 12, userSelect: 'none' }}
             >
               {n.person.name}
             </text>
@@ -239,7 +276,7 @@ function GraphView({ people }: { people: Person[] }) {
               x={n.x}
               y={n.y + 12}
               textAnchor="middle"
-              style={{ fontSize: 11, fill: "#374151" }}
+              style={{ fontSize: 11, fill: "#374151", userSelect: 'none' }}
             >
               Age {n.person.age}
             </text>
