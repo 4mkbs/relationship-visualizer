@@ -155,35 +155,61 @@ function GraphView({ people }: { people: Person[] }) {
     return { nodes, edges, w, h };
   }, [people, width, height]);
 
+  // Group edges by node pair (from-to or to-from)
+  const edgeGroups = useMemo(() => {
+    const map = new Map<string, Array<{ from: number; to: number; label: string }>>();
+    for (const e of layout.edges) {
+      const key = e.from < e.to ? `${e.from}-${e.to}` : `${e.to}-${e.from}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(e);
+    }
+    return Array.from(map.values());
+  }, [layout.edges]);
+
   return (
     <div ref={wrapRef} className="w-full h-full">
       <svg width={layout.w} height={layout.h} className="w-full h-full">
         {/* Edges */}
         <g stroke="#9CA3AF" strokeWidth={2.5} opacity={0.9}>
-          {layout.edges.map((e, idx) => {
-            const a = layout.nodes.find((n) => n.person.id === e.from)!;
-            const b = layout.nodes.find((n) => n.person.id === e.to)!;
-            const mx = (a.x + b.x) / 2;
-            const my = (a.y + b.y) / 2;
+          {edgeGroups.map((group, groupIdx) => {
+            const e0 = group[0];
+            const a = layout.nodes.find((n) => n.person.id === e0.from)!;
+            const b = layout.nodes.find((n) => n.person.id === e0.to)!;
+            // Draw the edge line once per group
             return (
-              <g key={idx}>
+              <g key={groupIdx}>
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
-                <text
-                  x={mx}
-                  y={my}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  style={{
-                    fontSize: 12,
-                    fill: "#374151",
-                    paintOrder: "stroke",
-                    stroke: "white",
-                    strokeWidth: 3,
-                    strokeLinejoin: "round",
-                  }}
-                >
-                  {e.label}
-                </text>
+                {group.map((e, i) => {
+                  const mx = (a.x + b.x) / 2;
+                  const my = (a.y + b.y) / 2;
+                  const dx = b.y - a.y;
+                  const dy = a.x - b.x;
+                  const len = Math.sqrt(dx * dx + dy * dy) || 1;
+                  // Spread labels out: e.g. -32, 0, +32 for 3 labels
+                  const base = (i - (group.length - 1) / 2);
+                  const offset = 32 * base;
+                  const ox = mx + (dx / len) * offset;
+                  const oy = my + (dy / len) * offset;
+                  return (
+                    <text
+                      key={e.label}
+                      x={ox}
+                      y={oy}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      style={{
+                        fontSize: 12,
+                        fill: "#374151",
+                        paintOrder: "stroke",
+                        stroke: "white",
+                        strokeWidth: 3,
+                        strokeLinejoin: "round",
+                      }}
+                    >
+                      {e.label}
+                    </text>
+                  );
+                })}
               </g>
             );
           })}
